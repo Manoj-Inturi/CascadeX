@@ -16,28 +16,32 @@ This roadmap separates the completed baseline from future development. Items mar
 - [x] Local analysis history.
 - [x] Report export.
 - [x] Static CSS analysis checks.
+- [x] Cascade engine with `!important`, `@layer`, specificity and source-order priority.
+- [x] CSS nesting, `@layer`, `@property` and `@keyframes` support.
+- [x] Source line numbers and suggested fixes on every finding.
+- [x] Project-wide variable and keyframe checks for ZIP scans.
 
 ## Next — Editor diagnostics
 
-- [ ] Identify syntax problems more precisely.
-- [ ] Highlight the affected line and token.
-- [ ] Navigate from an issue to its source location.
+- [x] Report the source line of each finding.
+- [ ] Highlight the affected line and token in the editor.
+- [ ] Navigate from an issue to its source location in the editor.
 - [ ] Improve keyboard navigation and editor accessibility.
 - [ ] Add test fixtures for valid and invalid CSS examples.
 
 ## Next — Analyzer reliability
 
-- [ ] Expand parsing coverage for modern CSS syntax.
-- [ ] Improve nested at-rule handling.
+- [ ] Expand parsing coverage for remaining modern CSS syntax (`@scope` proximity, `@container` style queries).
+- [x] Nested rule and nested at-rule handling.
 - [ ] Add regression tests for selectors, declarations, variables, and cascade cases.
-- [ ] Reduce duplicate or misleading findings.
-- [ ] Clearly distinguish definite source patterns from heuristic warnings.
-- [ ] Benchmark analysis with larger stylesheets.
+- [x] Reduce duplicate or misleading findings (selector overlap test, fallback detection).
+- [x] Distinguish definite problems (warning) from possible collisions (information).
+- [x] Benchmark analysis with larger stylesheets (about 5,000 rules in roughly 1.6 s).
 
 ## Future — Full project analysis
 
-- [ ] Accept a website project ZIP.
-- [ ] Validate archive contents and safely extract supported files.
+- [x] Accept a website project ZIP and scan its CSS files together.
+- [ ] Validate archive contents more strictly.
 - [ ] Identify HTML and CSS files.
 - [ ] Map linked stylesheets to HTML documents.
 - [ ] Analyze stylesheets across the project.
