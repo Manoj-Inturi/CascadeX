@@ -1,4 +1,4 @@
-import { getCSSIssues } from "./analyzer.js";
+import { getCSSIssues, createProjectContext } from "./analyzer.js";
 
 const $ = id => document.getElementById(id);
 const input = $("project-zip-input"), browse = $("zip-browse"), scan = $("zip-analyze");
@@ -37,9 +37,13 @@ async function scanZip() {
         zip = await JSZip.loadAsync(file);
         const paths = Object.keys(zip.files).filter(path => !zip.files[path].dir && path.toLowerCase().endsWith(".css"));
         if (!paths.length) { setStatus("No standalone .css files were found in this ZIP.", true); return; }
-        for (const path of paths) {
-            const css = await zip.file(path).async("string");
-            const entry = { path, css, issues: getCSSIssues(css) };
+        // Read every file first so variables and @keyframes defined in one
+        // file are known when another file uses them.
+        const files = [];
+        for (const path of paths) files.push({ path, css: await zip.file(path).async("string") });
+        const project = createProjectContext(files.map(file => file.css));
+        for (const file of files) {
+            const entry = { path: file.path, css: file.css, issues: getCSSIssues(file.css, { project }) };
             entries.push(entry); list.appendChild(renderFile(entry));
         }
         const all = entries.flatMap(item => item.issues);
@@ -71,9 +75,11 @@ function renderIssue(entry, issue, index) {
     const head = document.createElement("summary"), title = document.createElement("strong");
     title.textContent = issue.title || issue.type; head.append(title, badge(issue.severity.toUpperCase(), issue.severity)); card.appendChild(head);
     const body = document.createElement("div"); body.className = "zip-issue-body";
-    const selector = document.createElement("code"); selector.className = "zip-issue-selector"; selector.textContent = issue.selector || "Stylesheet";
+    const selector = document.createElement("code"); selector.className = "zip-issue-selector";
+    selector.textContent = [issue.line ? `Line ${issue.line}` : "", issue.selector || (issue.line ? "" : "Stylesheet")].filter(Boolean).join(" · ");
     const description = document.createElement("p"); description.textContent = issue.description || "No additional details.";
     body.append(selector, description);
+    if (issue.suggestion) { const tip = document.createElement("p"); tip.textContent = `Suggestion: ${issue.suggestion}`; body.appendChild(tip); }
     const group = getFixGroup(issue, entry.css, index);
     if (group) {
         if (!groups.has(entry.path)) groups.set(entry.path, new Map());
@@ -160,16 +166,21 @@ function getFixGroup(issue, css, index) {
     if (issue.severity !== "warning") return null;
     const all = declarationsIn(css); let candidates = [];
     if (issue.type === "duplicate-declaration") {
-        const property = issue.description.match(/^\s*([\w-]+)\s*:/)?.[1];
+        const property = issue.property || issue.description.match(/^\s*([\w-]+)\s*:/)?.[1];
         candidates = property ? all.filter(x => x.selector === issue.selector && x.property === property) : [];
     } else if (issue.type === "repeated-selector") {
         const map = new Map();
+        const conflicting = Array.isArray(issue.conflicts) ? new Set(issue.conflicts.map(c => c.property)) : null;
         all.filter(x => x.selector === issue.selector).forEach(x => { if (!map.has(x.property)) map.set(x.property, []); map.get(x.property).push(x); });
-        map.forEach(items => { if (new Set(items.map(x => x.value)).size > 1) candidates.push(...items); });
+        map.forEach((items, property) => {
+            if (conflicting && !conflicting.has(property)) return;
+            if (new Set(items.map(x => x.value)).size > 1) candidates.push(...items);
+        });
     } else if (issue.type === "cascade-conflict") {
-        const property = issue.description.match(/Property:\s*([\w-]+)/i)?.[1];
-        const values = issue.description.match(/Values:\s*(.*?)\./i)?.[1]?.split("/").map(x => x.trim()) || [];
-        const selectors = (issue.selector || "").split(" / ").map(x => x.trim());
+        if (issue.fixable === false) return null;
+        const property = issue.property || issue.description.match(/Property:\s*([\w-]+)/i)?.[1];
+        const values = issue.values || issue.description.match(/Values:\s*(.*?)\./i)?.[1]?.split("/").map(x => x.trim()) || [];
+        const selectors = issue.selectors || (issue.selector || "").split(" / ").map(x => x.trim());
         candidates = all.filter(x => selectors.includes(x.selector) && x.property === property && values.includes(x.value));
     }
     const unique = [...new Map(candidates.map(x => [`${x.start}:${x.end}`, x])).values()];
