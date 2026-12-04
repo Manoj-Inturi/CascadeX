@@ -42,7 +42,19 @@ Coordinates browser interactions:
 
 ### `public/js/analyzer.js`
 
-Contains stylesheet parsing helpers and static analysis functions. It returns structured findings for the application to display.
+Contains the whole analysis engine, in five layers:
+
+1. **Text helpers**: length-preserving comment stripping (so line numbers stay correct), string and escape aware scanning.
+2. **Selector engine**: specificity, a structured selector parser, and a relation test (`disjoint`, `same`, one-narrower, `possible`) that decides whether two selectors can hit the same element.
+3. **Stylesheet parser**: rules, CSS nesting, conditional at-rules, `@layer` order, `@property`, `@keyframes`, with line numbers.
+4. **Cascade engine**: compares declarations by importance, layer, specificity and source order and reports only the ones that lose unexpectedly.
+5. **Lint checks**: duplicates, shorthand overrides, variables, keyframes, `!important`, fragile selectors, typos.
+
+Each issue is a structured object: `type`, `severity`, `selector`, `title`, `description`, plus `line`, `suggestion` and, for fixable issues, `property`, `values`, `selectors` or `conflicts`. The UI uses these fields directly instead of parsing the description text. `createProjectContext()` collects variables and keyframes across files so ZIP scans can pass `{ project }` to `getCSSIssues()`.
+
+### `public/js/zip-workspace.js`
+
+Reads every `.css` file in an uploaded ZIP, builds the project-wide context, analyzes each file, and generates a fixed ZIP from the declarations the user chooses to keep.
 
 ## Analysis flow
 
@@ -58,8 +70,8 @@ sequenceDiagram
     Editor->>App: Input changes
     Developer->>App: Select Analyze
     App->>Engine: Pass CSS source
-    Engine->>Engine: Parse rules and declarations
-    Engine->>Engine: Run analysis checks
+    Engine->>Engine: Parse rules, nesting and layers
+    Engine->>Engine: Run cascade engine and lint checks
     Engine-->>App: Return structured issues
     App->>Results: Render summary and issue cards
     Developer->>Results: Search, filter, sort, expand
