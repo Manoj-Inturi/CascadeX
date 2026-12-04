@@ -260,7 +260,7 @@ function readCSSDeclarations(css) {
         while (i < css.length) {
             const ch = css[i];
             if (quote) {
-                if (ch === quote && css[i - 1] !== "\\\\") quote = "";
+                if (ch === quote && css[i - 1] !== "\\") quote = "";
             } else if (ch === "'" || ch === '"') {
                 quote = ch;
             } else if (ch === "(") round++;
@@ -286,7 +286,7 @@ function readCSSDeclarations(css) {
         while (i < css.length && depth > 0) {
             const ch = css[i];
             if (quote) {
-                if (ch === quote && css[i - 1] !== "\\\\") quote = "";
+                if (ch === quote && css[i - 1] !== "\\") quote = "";
             } else if (ch === "'" || ch === '"') {
                 quote = ch;
             } else if (css.startsWith("/*", i)) {
@@ -311,7 +311,7 @@ function readCSSDeclarations(css) {
                 const ch = body[local];
 
                 if (declarationQuote) {
-                    if (ch === declarationQuote && body[local - 1] !== "\\\\") declarationQuote = "";
+                    if (ch === declarationQuote && body[local - 1] !== "\\") declarationQuote = "";
                 } else if (ch === "'" || ch === '"') {
                     declarationQuote = ch;
                 } else if (ch === "(") parens++;
@@ -362,15 +362,19 @@ function getFixGroup(issue, css) {
     let candidates = [];
 
     if (issue.type === "duplicate-declaration") {
-        const property = issue.description.match(/^\s*([-\w]+)\s*:/)?.[1];
+        const property = issue.property || issue.description.match(/^\s*([-\w]+)\s*:/)?.[1];
         if (!property) return null;
 
         candidates = declarations.filter(item =>
             item.selector === selectorText && item.property === property
         );
     } else if (issue.type === "repeated-selector") {
-        const properties = [...issue.description.matchAll(/([-\w]+):\s*([^|.]+?)(?=\s*\||$)/g)]
-            .map(match => ({ property: match[1], values: match[2].split("→").map(value => value.trim()) }));
+        // The analyzer provides the conflicting properties directly; the
+        // description is only parsed for issues that do not carry them.
+        const properties = Array.isArray(issue.conflicts)
+            ? issue.conflicts
+            : [...issue.description.matchAll(/([-\w]+):\s*([^|.]+?)(?=\s*\||$)/g)]
+                .map(match => ({ property: match[1], values: match[2].split("→").map(value => value.trim()) }));
 
         properties.forEach(({ property, values }) => {
             const matches = declarations.filter(item =>
@@ -383,7 +387,7 @@ function getFixGroup(issue, css) {
             }
         });
 
-        if (candidates.length === 0) {
+        if (candidates.length === 0 && !Array.isArray(issue.conflicts)) {
             const matchingRules = declarations.filter(item => item.selector === selectorText);
             const propertyMap = new Map();
             matchingRules.forEach(item => {
@@ -395,11 +399,14 @@ function getFixGroup(issue, css) {
             });
         }
     } else if (issue.type === "cascade-conflict") {
-        const property = issue.description.match(/Property:\s*([-\w]+)/i)?.[1];
-        const values = issue.description.match(/Values:\s*(.*?)\./i)?.[1]
+        // Shorthand-vs-longhand conflicts have no single declaration pair to choose from
+        if (issue.fixable === false) return null;
+
+        const property = issue.property || issue.description.match(/Property:\s*([-\w]+)/i)?.[1];
+        const values = issue.values || issue.description.match(/Values:\s*(.*?)\./i)?.[1]
             ?.split("/")
             .map(value => value.trim()) || [];
-        const selectors = selectorText.split(" / ").map(value => value.trim());
+        const selectors = issue.selectors || selectorText.split(" / ").map(value => value.trim());
 
         candidates = declarations.filter(item =>
             selectors.includes(item.selector) &&
@@ -549,7 +556,11 @@ function createIssueCard(issue, index) {
 
     const selector = document.createElement("span");
     selector.className = "result-card-selector";
-    selector.textContent = issue.selector || "Stylesheet-wide issue";
+    const location = issue.line ? `Line ${issue.line}` : "";
+    selector.textContent = [
+        location,
+        issue.selector || (location ? "" : "Stylesheet-wide issue")
+    ].filter(Boolean).join(" · ");
 
     copy.append(title, selector);
 
@@ -579,7 +590,16 @@ function createIssueCard(issue, index) {
     type.className = "result-card-type";
     type.textContent = (issue.type || "css-issue").replaceAll("-", " ");
 
-    details.append(description, type);
+    details.append(description);
+
+    if (issue.suggestion) {
+        const suggestion = document.createElement("p");
+        suggestion.className = "fix-choice-hint";
+        suggestion.textContent = `Suggestion: ${issue.suggestion}`;
+        details.append(suggestion);
+    }
+
+    details.append(type);
     renderFixChoices(issue, details);
 
     toggle.addEventListener("click", () => {
@@ -748,9 +768,9 @@ exportButton.addEventListener("click", () => {
 
     const report = latestReport.map((item, index) => {
         return `${index + 1}. ${item.title}
-Selector: ${item.selector || "Not available"}
+Selector: ${item.selector || "Not available"}${item.line ? `\nLine: ${item.line}` : ""}
 Severity: ${item.severity}
-Explanation: ${item.description}`;
+Explanation: ${item.description}${item.suggestion ? `\nSuggestion: ${item.suggestion}` : ""}`;
     }).join("\n\n");
 
     const blob = new Blob([report], { type: "text/plain" });
